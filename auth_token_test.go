@@ -180,7 +180,7 @@ qI39/arl6ZhTeQMv7TrpQ6Q=
 			PrivateKeyPEM: testPrivateKey,
 		}, WithAuthBaseURL(ComBaseURL),
 			WithAuthHttpClient(newHTTPClientWithTransport(func(req *http.Request) (*http.Response, error) {
-				return mockResponse(http.StatusBadRequest, &OAuthToken{
+				return mockResponse(http.StatusOK, &OAuthToken{
 					AccessToken: "test_access_token",
 					ExpiresIn:   3600,
 				})
@@ -194,6 +194,35 @@ qI39/arl6ZhTeQMv7TrpQ6Q=
 		token1, err := auth.Token(context.Background())
 		as.Nil(err)
 		as.Equal("test_access_token", token1)
+	})
+
+	t.Run("TokenRejectsHTTPErrorWithValidToken", func(t *testing.T) {
+		client, err := NewJWTOAuthClient(NewJWTOAuthClientParam{
+			ClientID:      "fixture-client-id",
+			PublicKey:     "fixture-public-key",
+			PrivateKeyPEM: testPrivateKey,
+		}, WithAuthBaseURL("https://example.invalid"),
+			WithAuthHttpClient(newHTTPClientWithTransport(func(req *http.Request) (*http.Response, error) {
+				return mockResponse(http.StatusBadRequest, &getOAuthTokenResp{
+					baseResponse: baseResponse{Code: 0},
+					OAuthToken: &OAuthToken{
+						AccessToken: t.Name(),
+						ExpiresIn:   3600,
+					},
+				})
+			})))
+		require.NoError(t, err)
+		auth := NewJWTAuth(client, &GetJWTAccessTokenReq{
+			AccountID: ptr(int64(1234567890123456)),
+		})
+		token, err := auth.Token(context.Background())
+		require.Error(t, err)
+		require.Empty(t, token)
+		cozeErr, ok := AsCozeError(err)
+		require.True(t, ok)
+		require.Equal(t, http.StatusBadRequest, cozeErr.Code)
+		require.Contains(t, cozeErr.Message, "400 Bad Request")
+		require.Equal(t, "test_log_id", cozeErr.LogID)
 	})
 
 	t.Run("Test get RefreshBefore", func(t *testing.T) {

@@ -95,6 +95,16 @@ func (r *core) rawRequest(ctx context.Context, req *RawRequestReq, resp interfac
 		return NewAuthError(authErr, statusCode, logID)
 	} else if code != 0 {
 		return NewError(int(code), msg, logID)
+	} else if statusCode >= http.StatusBadRequest {
+		status := httpResponse.Status
+		if status == "" {
+			status = fmt.Sprintf("%d %s", statusCode, http.StatusText(statusCode))
+		}
+		httpMsg := fmt.Sprintf("request fail: %s", status)
+		if msg != "" {
+			httpMsg += ": " + msg
+		}
+		return NewError(statusCode, httpMsg, logID)
 	}
 
 	return nil
@@ -150,8 +160,13 @@ func (r *core) doRequest(ctx context.Context, rawHttpReq *rawHttpRequest, realRe
 		respFilename = media["filename"]
 	}
 
+	isJSONResponse := strings.Contains(contentType, "application/json") && respFilename == ""
+	if resp.StatusCode >= http.StatusBadRequest && !isJSONResponse && resp.Body != nil {
+		defer resp.Body.Close()
+	}
+
 	switch {
-	case strings.Contains(contentType, "application/json") && respFilename == "":
+	case isJSONResponse:
 		// json 返回
 		respContent, err := r.parseJsonResponse(resp, realResponse)
 		return resp, respContent, err
